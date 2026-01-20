@@ -24,7 +24,7 @@ class AgentOrchestrator:
     ):
         self.mcp_manager = mcp_manager
         self.llm_client = llm_client
-        self.planner = TaskPlanner(llm_client)
+        self.planner = TaskPlanner()  # No arguments needed
         self.router = ToolRouter(mcp_manager)
         self.synthesizer = ResponseSynthesizer(llm_client)
     
@@ -39,62 +39,73 @@ class AgentOrchestrator:
         Returns:
             Dict with 'response', 'tool_calls', 'plan', 'citations'
         """
-        # 1. Get conversation history
-        history = await self._get_conversation_history(session_id)
-        
-        # 2. Create execution plan
-        plan = await self.planner.create_plan(user_message, history)
-        
-        # 3. Execute the plan
-        tool_results = await self.router.execute_plan(plan)
-        
-        # 4. Synthesize response
-        synthesis = await self.synthesizer.synthesize(
-            query=user_message,
-            plan=plan,
-            tool_results=tool_results,
-            conversation_history=history,
-        )
-        
-        # 5. Store message and response
-        await self._store_interaction(
-            session_id=session_id,
-            user_message=user_message,
-            assistant_response=synthesis["content"],
-            tool_results=tool_results,
-            plan=plan,
-        )
-        
-        # 6. Auto-memorize if needed
-        await self._auto_memorize(session_id, user_message, synthesis["content"])
-        
-        return {
-            "response": synthesis["content"],
-            "citations": synthesis["citations"],
-            "tool_calls": [
-                {
-                    "server": r.server,
-                    "tool": r.tool,
-                    "success": r.success,
-                    "latency_ms": r.latency_ms,
-                }
-                for r in tool_results.values()
-            ],
-            "plan": {
-                "intent": plan.intent,
-                "tasks": [
+        try:
+            # 1. Get conversation history
+            history = await self._get_conversation_history(session_id)
+            
+            # 2. Create execution plan
+            plan = self.planner.analyze_query(user_message)
+            
+            # 3. Execute the plan (only if tools are available)
+            tool_results = {}
+            if self.mcp_manager._clients:
+                tool_results = await self.router.execute_plan(plan)
+            else:
+                print("  ⚠️  No MCP clients available, skipping tool execution")
+            
+            # 4. Synthesize response
+            synthesis = await self.synthesizer.synthesize(
+                query=user_message,
+                plan=plan,
+                tool_results=tool_results,
+                conversation_history=history,
+            )
+            
+            # 5. Store message and response
+            await self._store_interaction(
+                session_id=session_id,
+                user_message=user_message,
+                assistant_response=synthesis["content"],
+                tool_results=tool_results,
+                plan=plan,
+            )
+            
+            # 6. Auto-memorize if needed
+            await self._auto_memorize(session_id, user_message, synthesis["content"])
+            
+            return {
+                "response": synthesis["content"],
+                "citations": synthesis["citations"],
+                "tool_calls": [
                     {
-                        "id": t.id,
-                        "server": t.server,
-                        "tool": t.tool,
-                        "priority": t.priority,
+                        "server": r.server,
+                        "tool": r.tool,
+                        "success": r.success,
+                        "latency_ms": r.latency_ms,
                     }
-                    for t in plan.tasks
+                    for r in tool_results.values()
                 ],
-            },
-            "model": synthesis.get("model"),
-            "usage": synthesis.get("usage"),
-        }
+                "plan": {
+                    "intent": plan.intents[0].value if plan.intents else "GENERAL",
+                    "tasks": [
+                        {
+                            "id": t.id,
+                            "server": t.server,
+                            "tool": t.tool,
+                            "priority": t.priority,
+                        }
+                        for t in plan.tasks
+                    ],
+                },
+                "model": synthesis.get("model"),
+                "usage": synthesis.get("usage"),
+            }
+        except Exception as e:
+            # Log error and raise with context
+            import traceback
+            print(f"\u274c Error in process_message: {str(e)}")
+            print(traceback.format_exc())
+            raise
     
     async def process_message_stream(
         self,
@@ -112,8 +123,8 @@ class AgentOrchestrator:
         
         # 2. Create execution plan
         yield {"type": "planning", "status": "creating_plan"}
-        plan = await self.planner.create_plan(user_message, history)
-        yield {"type": "planning", "status": "plan_created", "intent": plan.intent}
+        plan = self.planner.analyze_query(user_message)
+        yield {"type": "planning", "status": "plan_created", "intent": plan.intents[0].value if plan.intents else "GENERAL"}
         
         # 3. Execute tasks with updates
         tool_results = {}
@@ -237,6 +248,7 @@ class AgentOrchestrator:
             for task_id, result in tool_results.items():
                 tool_call = ToolCall(
                     id=str(uuid.uuid4()),
+                    session_id=session_id,
                     message_id=assistant_msg.id,
                     server_name=result.server,
                     tool_name=result.tool,

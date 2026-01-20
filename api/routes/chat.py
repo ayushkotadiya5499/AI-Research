@@ -69,8 +69,15 @@ async def chat(
             session_id=session_id,
             user_message=request.message,
         )
+    except ValueError as e:
+        # Configuration/validation errors
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Agent error: {str(e)}")
+        # Log the full error for debugging
+        import traceback
+        print(f"❌ Chat error: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Error processing message: {str(e)}")
     
     return ChatResponse(
         session_id=session_id,

@@ -12,6 +12,12 @@ class LLMClient:
     
     def __init__(self, model: str = "gpt-4o-mini"):
         self.model = model
+        # Validate API key
+        if not settings.OPENAI_API_KEY or settings.OPENAI_API_KEY.startswith("sk-your-"):
+            raise ValueError(
+                "❌ Invalid OpenAI API key. Please set a valid OPENAI_API_KEY in your .env file. "
+                "Get your API key from https://platform.openai.com/api-keys"
+            )
         self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
     
     async def complete(
@@ -31,22 +37,25 @@ class LLMClient:
         Returns:
             Dict with 'content', 'model', 'usage'
         """
-        response = await self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        
-        return {
-            "content": response.choices[0].message.content,
-            "model": response.model,
-            "usage": {
-                "prompt_tokens": response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens": response.usage.total_tokens,
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            
+            return {
+                "content": response.choices[0].message.content,
+                "model": response.model,
+                "usage": {
+                    "prompt_tokens": response.usage.prompt_tokens,
+                    "completion_tokens": response.usage.completion_tokens,
+                    "total_tokens": response.usage.total_tokens,
+                }
             }
-        }
+        except Exception as e:
+            raise ValueError(f"OpenAI API error: {str(e)}")
     
     async def stream(
         self,

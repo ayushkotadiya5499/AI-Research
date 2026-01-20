@@ -34,21 +34,34 @@ class MCPClientManager:
         """Initialize all MCP clients"""
         print("  Initializing MCP clients...")
         
-        # grep_app - HTTP client
-        self._clients["grep_app"] = GrepAppClient(settings.GREP_APP_URL)
-        await self._clients["grep_app"].initialize()
+        # grep_app - HTTP client (optional)
+        try:
+            self._clients["grep_app"] = GrepAppClient(settings.GREP_APP_URL)
+            await self._clients["grep_app"].initialize()
+        except Exception as e:
+            print(f"  ⚠️  grep_app client failed to initialize: {e}")
         
         # context7 - stdio client (optional, may fail)
-        if settings.CONTEXT7_API_KEY:
-            self._clients["context7"] = Context7Client(settings.CONTEXT7_API_KEY)
-            await self._clients["context7"].initialize()
+        if settings.CONTEXT7_API_KEY and settings.CONTEXT7_API_KEY != "your-context7-api-key":
+            try:
+                self._clients["context7"] = Context7Client(settings.CONTEXT7_API_KEY)
+                await self._clients["context7"].initialize()
+            except Exception as e:
+                print(f"  ⚠️  context7 client failed to initialize: {e}")
         
         # exa - stdio client (optional, may fail)
-        if settings.EXA_API_KEY:
-            self._clients["exa"] = ExaClient(settings.EXA_API_KEY)
-            await self._clients["exa"].initialize()
+        if settings.EXA_API_KEY and settings.EXA_API_KEY != "your-exa-api-key":
+            try:
+                self._clients["exa"] = ExaClient(settings.EXA_API_KEY)
+                await self._clients["exa"].initialize()
+            except Exception as e:
+                print(f"  ⚠️  exa client failed to initialize: {e}")
         
         self._initialized = True
+        
+        # Warn if no clients are available
+        if not self._clients:
+            print(f"  ⚠️  Warning: No MCP clients initialized. The agent will work with limited functionality.")
     
     async def shutdown(self) -> None:
         """Shutdown all MCP clients"""

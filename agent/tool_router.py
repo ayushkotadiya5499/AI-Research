@@ -86,3 +86,17 @@ class ToolRouter:
     ) -> MCPToolResult:
         """Execute a single tool call directly"""
         return await self.mcp_manager.call_tool(server, tool, arguments)
+    
+    async def execute_single_task(self, task: Task) -> MCPToolResult:
+        """Execute a single task object"""
+        if task.server is None:
+            # Return a placeholder result for non-tool tasks
+            return MCPToolResult(
+                server="internal",
+                tool="synthesis",
+                success=True,
+                data={"message": "Non-tool task completed"},
+                raw_text="",
+                latency_ms=0
+            )
+        return await self._execute_task(task)
